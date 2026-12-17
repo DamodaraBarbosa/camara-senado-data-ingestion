@@ -21,7 +21,7 @@ class SituacoesOrgaoExtractor(CamaraBaseExtractor):
                 if result is None:
                     continue
                 codigo = result.get('dados', [])
-                all_situacoes.append(codigo)
+                all_situacoes.extend(codigo)
 
             self.partial = coverage < 0.99
         return all_situacoes
