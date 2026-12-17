@@ -21,7 +21,7 @@ class AsyncCodigoSituacaoOrgaoExtractor(CamaraBaseExtractor):
                 if result is None:
                     continue
                 codigo = result.get('dados', [])
-                all_codigos.append(codigo)
+                all_codigos.extend(codigo)
 
             self.partial = coverage < 0.99
         return all_codigos
