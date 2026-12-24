@@ -156,7 +156,11 @@ def build_dag(dag_id: str, config_path: Path, s3_bucket: str, schedule_interval)
                     # que o mundo foi capturado (o fim da janela), nao o inicio
                     # dela. Identico nas 56 tasks da mesma dagrun, que e o que
                     # mantem leitura e escrita de dependencia na mesma particao.
-                    "ingestion_date": "{{ data_interval_end | ds }}"
+                    # Num disparo manual esse fim e o do ultimo intervalo ja
+                    # completo (o domingo anterior), entao a saida cairia na
+                    # particao da run agendada. Para escolher outra data:
+                    # `--conf '{"ingestion_date": "YYYY-MM-DD"}'`.
+                    "ingestion_date": "{{ dag_run.conf.get('ingestion_date') or data_interval_end | ds }}"
                 }
 
                 # Create the ECS task operator
