@@ -22,15 +22,20 @@ SerDe, which requires exactly one object per line — no table over ``raw/`` cou
 work. S3 writes stream via multipart upload without materializing the whole
 payload in memory.
 
+No S3 o NDJSON e gravado com gzip (``.json.gz``): o Athena cobra por byte lido e
+reconhece a compressao pela extensao. O cache local continua em texto puro.
+
 S3 keys are **Hive-partitioned** by ``ingestion_date``. Before that, every weekly
 run landed in the same prefix with the date only in the *file name*, so a table
 over ``raw/votacoes/votacoes/`` would UNION every execution ever made, growing by
 one per week, with no way to read a single load incrementally.
 """
+import gzip
 import inspect
 import json
 import os
 import re
+import zlib
 from datetime import date
 from pathlib import Path
 
@@ -125,7 +130,7 @@ def s3_key(bundle: str, name: str, run_id: str, ingestion_date: str) -> str:
     Unico ponto de verdade da chave: `read_dependency` e `_write_s3` chamam esta
     funcao, entao leitura e escrita nao tem como divergir.
     """
-    return f"raw/{bundle}/{name}/ingestion_date={ingestion_date}/{name}_{run_id}.json"
+    return f"raw/{bundle}/{name}/ingestion_date={ingestion_date}/{name}_{run_id}.json.gz"
 
 
 def _parse_records(text: str, source: str) -> list:
@@ -168,7 +173,8 @@ def read_dependency(destination: dict, bundle: str, name: str, run_id: str,
             bucket = destination.get("bucket")
             key = s3_key(bundle, name, run_id, ingestion_date)
             body = boto3.client("s3").get_object(Bucket=bucket, Key=key)["Body"]
-            data = _parse_records(body.read().decode("utf-8"), f"s3://{bucket}/{key}")
+            text = gzip.decompress(body.read()).decode("utf-8")
+            data = _parse_records(text, f"s3://{bucket}/{key}")
             print(f"[cache] '{name}' lido de s3://{bucket}/{key}: {len(data)} registros")
             return data
 
@@ -287,6 +293,9 @@ async def _write_s3(data, destination: dict, bundle: str, name: str, run_id: str
     parts = []
     count = 0
     buffer = bytearray()
+    # O buffer guarda bytes ja comprimidos: o minimo de 5 MB por parte do
+    # multipart vale para o que sobe, nao para o texto original.
+    compressor = zlib.compressobj(wbits=31)  # 31 = formato gzip
 
     def _flush(body: bytes) -> None:
         response = s3.upload_part(
@@ -297,13 +306,14 @@ async def _write_s3(data, destination: dict, bundle: str, name: str, run_id: str
 
     try:
         async for record in _to_async_iter(data):
-            buffer += (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
+            line = (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
+            buffer += compressor.compress(line)
             count += 1
 
             if len(buffer) > _S3_UPLOAD_PART_BYTES:
                 if upload_id is None:
                     upload_id = s3.create_multipart_upload(
-                        Bucket=bucket, Key=key, ContentType="application/x-ndjson",
+                        Bucket=bucket, Key=key, ContentType="application/gzip",
                     )["UploadId"]
                 _flush(bytes(buffer))
                 buffer = bytearray()
@@ -314,10 +324,15 @@ async def _write_s3(data, destination: dict, bundle: str, name: str, run_id: str
         _guard_empty(count, bundle, name, run_id, target,
                      _head_size(s3, bucket, key) if count == 0 else None)
 
+        # Sem registros nao ha fluxo gzip a fechar: o objeto fica com 0 byte,
+        # que e o que a guarda acima reconhece como vazio.
+        if count:
+            buffer += compressor.flush()
+
         if upload_id is None:
             s3.put_object(
                 Bucket=bucket, Key=key, Body=bytes(buffer),
-                ContentType="application/x-ndjson",
+                ContentType="application/gzip",
             )
             n_parts = 1
         else:

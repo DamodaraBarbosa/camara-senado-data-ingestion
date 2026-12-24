@@ -98,7 +98,7 @@ def write_output(records, destination, bundle, name, run_id, ingestion_date):
 ### S3 Key Format
 
 ```
-s3://dataplatform-camara-{env}-db/raw/{bundle}/{name}/ingestion_date=YYYY-MM-DD/{name}_{run_id}.json
+s3://dataplatform-camara-{env}-db/raw/{bundle}/{name}/ingestion_date=YYYY-MM-DD/{name}_{run_id}.json.gz
 ```
 
 - `ingestion_date=YYYY-MM-DD` is a Hive partition key (used by Glue).
