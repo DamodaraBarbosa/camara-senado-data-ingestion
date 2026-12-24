@@ -281,6 +281,7 @@ s3://dataplatform-camara-{dev|prod}-db/
 
 - **Format:** NDJSON (one JSON object per line), gzip-compressed on S3. The local cache stays plain text.
 - **Partition:** `ingestion_date=YYYY-MM-DD` (Hive-style for Glue).
+- **Manual DAG runs:** `ingestion_date` defaults to the end of the last complete schedule interval (in prod, the previous Sunday), so the output lands next to the scheduled run's files. To pick another partition: `airflow dags trigger camara_ingestion_pipeline_prod --conf '{"ingestion_date": "YYYY-MM-DD"}'`.
 - **Run ID:** Airflow execution timestamp (`YYYYMMDD_HHMMSS`).
 - **Atomicity:** Writes to `.part` then `os.replace()`.
 - **Empty guard:** Raises `EmptyExtractionError` if no records; skips write.
