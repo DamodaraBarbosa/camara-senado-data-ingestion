@@ -4,7 +4,7 @@
 
 Weekly full-snapshot ingest of Câmara dos Deputados open data into S3 `raw/` layer via Airflow on ECS Fargate. 65 async extractors across 10 bundles fetch from v2 API (10 req/s limit), bulk CSV files, and CEAP, writing NDJSON to S3. **No Senado code exists despite the repo name.**
 
-Data flows: API/CSV → Python extractors → S3 NDJSON raw layer (`raw/{bundle}/{name}/ingestion_date=YYYY-MM-DD/{name}_{run_id}.json`) → Glue metadata (in sibling `camara-senado-data-infra` repo) → dbt (future).
+Data flows: API/CSV → Python extractors → S3 NDJSON raw layer (`raw/{bundle}/{name}/ingestion_date=YYYY-MM-DD/{name}_{run_id}.json.gz`) → Glue metadata (in sibling `camara-senado-data-infra` repo) → dbt (future).
 
 ## Repository Layout
 

@@ -276,10 +276,10 @@ async def _run(destination, bundle, name, run_id, ingestion_date):
 ```
 s3://dataplatform-camara-{dev|prod}-db/
   raw/{bundle}/{name}/
-    ingestion_date=YYYY-MM-DD/{name}_{run_id}.json
+    ingestion_date=YYYY-MM-DD/{name}_{run_id}.json.gz
 ```
 
-- **Format:** NDJSON (one JSON object per line).
+- **Format:** NDJSON (one JSON object per line), gzip-compressed on S3. The local cache stays plain text.
 - **Partition:** `ingestion_date=YYYY-MM-DD` (Hive-style for Glue).
 - **Run ID:** Airflow execution timestamp (`YYYYMMDD_HHMMSS`).
 - **Atomicity:** Writes to `.part` then `os.replace()`.
