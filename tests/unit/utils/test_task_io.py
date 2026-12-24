@@ -11,6 +11,8 @@ qualquer versão de Python (o venv local é 3.8, `moto` 5.x exige ≥3.9), não
 adiciona dependência de teste, e permite afirmar *quais* chamadas S3 são feitas —
 que é exatamente o que as correções desta rodada mudaram.
 """
+import gzip
+import os
 import json
 
 import boto3
@@ -209,7 +211,7 @@ def test_corrupt_ndjson_line_is_named(dest, tmp_path, monkeypatch):
 
 def test_s3_key_is_partitioned_by_ingestion_date():
     assert s3_key("orgaos", "votacoes", "r1", DATE) == (
-        f"raw/orgaos/votacoes/ingestion_date={DATE}/votacoes_r1.json"
+        f"raw/orgaos/votacoes/ingestion_date={DATE}/votacoes_r1.json.gz"
     )
 
 
@@ -242,7 +244,8 @@ async def test_s3_roundtrip_uses_the_partitioned_key(s3, s3_dest):
 
     key = s3_key("votacoes", "votacoes", "r1", DATE)
     assert list(s3.objects) == [key]
-    assert s3.objects[key].decode("utf-8") == '{"id": 1, "nome": "ação"}\n{"id": 2}\n'
+    assert key.endswith(".json.gz")
+    assert gzip.decompress(s3.objects[key]).decode("utf-8") == '{"id": 1, "nome": "ação"}\n{"id": 2}\n'
     assert read_dependency(s3_dest, "votacoes", "votacoes", "r1", DATE) == data
 
 
@@ -272,14 +275,14 @@ async def test_large_payload_streams_through_multipart(s3, s3_dest, monkeypatch)
     monkeypatch.setattr(task_io, "_S3_UPLOAD_PART_BYTES", 200)
 
     count = await write_output(
-        ({"i": i, "pad": "x" * 50} for i in range(20)), s3_dest, "b", "n", "r1", DATE
+        ({"i": i, "pad": os.urandom(2000).hex()} for i in range(200)), s3_dest, "b", "n", "r1", DATE
     )
 
     key = s3_key("b", "n", "r1", DATE)
-    assert count == 20
+    assert count == 200
     assert s3.completed == [key]
     assert s3.put_calls == []
-    assert len(s3.objects[key].decode("utf-8").splitlines()) == 20
+    assert len(gzip.decompress(s3.objects[key]).decode("utf-8").splitlines()) == 200
 
 
 # --------------------------------------------------------------------------
@@ -348,7 +351,8 @@ async def test_zero_records_aborts_the_multipart_upload(s3, s3_dest, monkeypatch
     monkeypatch.setattr(task_io, "_S3_UPLOAD_PART_BYTES", 10)
 
     async def _explode():
-        yield {"pad": "x" * 50}
+        # Grande e incompressivel: o compressor so entrega bytes apos um bloco cheio
+        yield {"pad": os.urandom(100_000).hex()}
         raise RuntimeError("API caiu no meio")
 
     with pytest.raises(RuntimeError, match="API caiu"):
