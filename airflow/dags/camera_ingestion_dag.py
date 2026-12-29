@@ -38,6 +38,11 @@ def notify_failure(context) -> None:
         task_id = getattr(ti, "task_id", "<dag-run>")
         run_id = getattr(dag_run, "run_id", "?")
         exception = context.get("exception")
+        # O log group tem o nome da task definition: ingestao e dbt usam grupos
+        # diferentes (camara-senado-data-infra).
+        task_definition = getattr(
+            getattr(ti, "task", None), "task_definition", "dataplatform-*"
+        )
 
         subject = f"[Airflow][FALHA] {dag_id}.{task_id}"[:100]
         body = "\n".join([
@@ -49,7 +54,7 @@ def notify_failure(context) -> None:
             "",
             f"Excecao:    {exception!r}",
             "",
-            "Logs do container em /ecs/dataplatform-ingestion-task-prod (CloudWatch).",
+            f"Logs do container em /ecs/{task_definition} (CloudWatch).",
         ])
 
         boto3.client("sns").publish(
@@ -109,11 +114,12 @@ def build_dag(dag_id: str, config_path: Path, s3_bucket: str, schedule_interval)
     with open(config_path, "r", encoding="utf-8") as f:
         config_data = json.load(f)
     bundles_config = config_data.get("bundles_config", {})
+    transformation = config_data["transformation"]
 
     dag = DAG(
         dag_id=dag_id,
         default_args=DEFAULT_ARGS,
-        description="Pipeline for ingesting data from the Brazilian Chamber of Deputies",
+        description="Ingests data from the Brazilian Chamber of Deputies and transforms it with dbt",
         schedule_interval=schedule_interval,
         catchup=False,
         max_active_runs=1,
@@ -227,6 +233,38 @@ def build_dag(dag_id: str, config_path: Path, s3_bucket: str, schedule_interval)
                 for dep in step.get("depends_on", []):
                     if dep in tasks_pool:
                         tasks_pool[dep] >> ecs_task
+
+        # Transformacao: `dbt build` (seeds, modelos e testes) na imagem de
+        # camara-senado-data-transformation. Depende de todas as folhas da
+        # ingestao com o trigger_rule default (all_success): uma extracao com
+        # falha bloqueia o dbt em vez de publicar marts com parte dos dados da
+        # semana anterior. Corrigida a falha, limpar a task retoma daqui.
+        ingestion_leaves = [task for task in dag.tasks if not task.downstream_task_ids]
+        dbt_build = EcsRunTaskOperator(
+            task_id="run_dbt_build",
+            cluster=transformation["cluster"],
+            task_definition=transformation["task_definition"],
+            launch_type="FARGATE",
+            overrides={
+                "containerOverrides": [
+                    {
+                        "name": transformation["container"],
+                        "command": ["dbt", "build"],
+                    }
+                ]
+            },
+            network_configuration=NETWORK_CONFIGURATION,
+            aws_conn_id="aws_default",
+            region_name=transformation.get("region", "us-east-1"),
+            # Sem `camara_api_pool`: o dbt so fala com o Athena.
+            #
+            # Sem retry: um teste de dados que falhou falharia de novo, e cada
+            # build completo le ~46 GB no Athena.
+            retries=0,
+            waiter_delay=30,
+            waiter_max_attempts=200,
+        )
+        ingestion_leaves >> dbt_build
 
     return dag
 

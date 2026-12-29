@@ -61,6 +61,32 @@ jobs:
         run: pytest tests/ -v
         continue-on-error: false
 
+  test-dags:
+    name: Test DAGs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Same versions and constraints as airflow/Dockerfile. A job of its own
+      # because the constraints conflict with requirements.txt.
+      - name: Install Airflow
+        run: |
+          pip install \
+            "apache-airflow==2.8.1" \
+            "apache-airflow-providers-amazon[aiobotocore]==8.16.0" \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.8.1/constraints-3.11.txt"
+          pip install pytest==8.3.3 pytest-asyncio==0.24.0
+
+      - name: Run DAG tests
+        run: pytest tests/dags -v
+
   deploy-dev:
     name: Deploy (dev)
     needs: [lint, test]

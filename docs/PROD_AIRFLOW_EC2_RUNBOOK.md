@@ -64,7 +64,10 @@ cat > /tmp/airflow-ec2-ecs-policy.json <<'EOF'
     {
       "Effect": "Allow",
       "Action": "ecs:RunTask",
-      "Resource": "arn:aws:ecs:us-east-1:904464083417:task-definition/dataplatform-ingestion-task-*",
+      "Resource": [
+        "arn:aws:ecs:us-east-1:904464083417:task-definition/dataplatform-ingestion-task-*",
+        "arn:aws:ecs:us-east-1:904464083417:task-definition/dataplatform-dbt-task-*"
+      ],
       "Condition": {
         "ArnLike": {
           "ecs:cluster": "arn:aws:ecs:us-east-1:904464083417:cluster/dataplatform-ecs-cluster-*"
@@ -88,7 +91,9 @@ cat > /tmp/airflow-ec2-ecs-policy.json <<'EOF'
         "arn:aws:iam::904464083417:role/dataplatform_ecs_task_execution_role_dev",
         "arn:aws:iam::904464083417:role/dataplatform_ecs_task_execution_role_prod",
         "arn:aws:iam::904464083417:role/dataplatform_airflow_dev",
-        "arn:aws:iam::904464083417:role/dataplatform_airflow_prod"
+        "arn:aws:iam::904464083417:role/dataplatform_airflow_prod",
+        "arn:aws:iam::904464083417:role/dataplatform_dbt_task_dev",
+        "arn:aws:iam::904464083417:role/dataplatform_dbt_task_prod"
       ]
     },
     {
@@ -116,7 +121,9 @@ aws iam put-role-policy \
   --policy-document file:///tmp/airflow-ec2-ecs-policy.json
 ```
 
-> The four `iam:PassRole` ARNs above are what the account actually has today (audited 2026-09-02). This document previously listed only the dev pair, which had been out of date since the isolated prod roles were created — the prod DAG has been passing `dataplatform_ecs_task_execution_role_prod` / `dataplatform_airflow_prod` since 2026-08-21.
+> `dataplatform-dbt-task-*` and the two `dataplatform_dbt_task_*` roles are for `run_dbt_build`, the last task of both DAGs. This policy is not in Terraform: apply it **before** the DAG change reaches `main`, because the host pulls `main` every 15 minutes and `run_dbt_build` fails with `AccessDeniedException` without it. The task definition and roles come from `environments/<env>/dbt.tf` in `camara-senado-data-infra`.
+
+> The other four `iam:PassRole` ARNs above are what the account actually had when audited on 2026-09-02. This document previously listed only the dev pair, which had been out of date since the isolated prod roles were created — the prod DAG has been passing `dataplatform_ecs_task_execution_role_prod` / `dataplatform_airflow_prod` since 2026-08-21.
 
 > `sns:Publish` is what the DAG's `on_failure_callback` needs (`airflow/dags/camera_ingestion_dag.py::notify_failure`). Without it a failing task still fails correctly, but the alert e-mail is silently dropped — the callback swallows its own errors on purpose, so the only symptom is a `[alert]` line in the scheduler log. The topic itself is created by Terraform in `camara-senado-data-infra` (`environments/prod/main.tf`).
 

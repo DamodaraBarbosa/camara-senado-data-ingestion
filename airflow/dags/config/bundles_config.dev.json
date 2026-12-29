@@ -1,4 +1,9 @@
 {
+  "transformation": {
+    "cluster": "dataplatform-ecs-cluster-dev",
+    "task_definition": "dataplatform-dbt-task-dev",
+    "container": "dbt-container"
+  },
   "bundles_config": {
     "blocos": {
       "cluster": "dataplatform-ecs-cluster-dev",
